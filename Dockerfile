@@ -30,7 +30,7 @@ RUN set -eux \
 
 RUN set -eux \
     && apt-get update \
-    && apt-get install -y svt-av1 --no-install-recommends \
+    && apt-get install -y svt-av1 libffms2-5 --no-install-recommends \
     && apt-get autoremove --purge -y \
     && apt-get clean \
     && rm -rf /var/cache/* /var/lib/apt/lists/* /var/log/* /var/tmp/* /tmp/*
