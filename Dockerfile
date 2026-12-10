@@ -4,8 +4,11 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential clang cmake git libavcodec-dev libavdevice-dev libavfilter-dev libavformat-dev libavutil-dev \
-    libclang-dev libffms2-dev libswresample-dev libswscale-dev llvm nasm pkg-config vapoursynth-dev cargo \ 
-    && rm -rf /var/lib/apt/lists/*
+    libclang-dev libffms2-dev libswresample-dev libswscale-dev llvm nasm pkg-config python3-pip cargo \
+    python3 -m pip install --break-system-packages --ignore-installed pymediainfo SQLAlchemy psycopg matplotlib onnxruntime resampy iso639-lang psutil scenedetect-headless vapoursynth \
+    && vapoursynth config \
+    && vapoursynth register-install \
+    && rm -rf /var/cache/* /var/lib/apt/lists/* /var/log/* /var/tmp/* /tmp/* /root/.cache
 
 WORKDIR /build
 RUN git clone --depth 1 https://github.com/rust-av/Av1an.git . \
@@ -27,7 +30,7 @@ RUN set -eux \
 
 RUN set -eux \
     && apt-get update \
-    && apt-get install -y svt-av1 vapoursynth vapoursynth-ffms2 --no-install-recommends \
+    && apt-get install -y svt-av1 --no-install-recommends \
     && apt-get autoremove --purge -y \
     && apt-get clean \
     && rm -rf /var/cache/* /var/lib/apt/lists/* /var/log/* /var/tmp/* /tmp/*
@@ -51,7 +54,7 @@ RUN set -x \
     && apt clean autoclean -y \
     && rm -rf /var/cache/* /var/lib/apt/lists/* /var/log/* /var/tmp/* /tmp/*
 
-RUN python3 -m pip install --break-system-packages --ignore-installed unmanic pymediainfo SQLAlchemy psycopg matplotlib onnxruntime resampy iso639-lang psutil scenedetect-headless \
+RUN python3 -m pip install --break-system-packages --ignore-installed unmanic pymediainfo SQLAlchemy psycopg matplotlib onnxruntime resampy iso639-lang psutil scenedetect-headless vapoursynth \
     && rm -rf /var/cache/* /var/log/* /var/tmp/* /tmp/* /root/.cache
 
 RUN mkdir -p /config \
