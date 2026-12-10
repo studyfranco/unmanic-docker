@@ -5,7 +5,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential clang cmake git libavcodec-dev libavdevice-dev libavfilter-dev libavformat-dev libavutil-dev \
     libclang-dev libffms2-dev libswresample-dev libswscale-dev llvm nasm pkg-config python3-pip cargo \
-    python3 -m pip install --break-system-packages --ignore-installed pymediainfo SQLAlchemy psycopg matplotlib onnxruntime resampy iso639-lang psutil scenedetect-headless vapoursynth \
+    && python3 -m pip install --break-system-packages --ignore-installed pymediainfo SQLAlchemy psycopg matplotlib onnxruntime resampy iso639-lang psutil scenedetect-headless vapoursynth \
     && vapoursynth config \
     && vapoursynth register-install \
     && rm -rf /var/cache/* /var/lib/apt/lists/* /var/log/* /var/tmp/* /tmp/* /root/.cache
