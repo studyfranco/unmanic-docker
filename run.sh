@@ -6,6 +6,6 @@ export HOME_DIR=/config
 export HOME=/config
 
 vapoursynth config
-vapoursynth register-install
+export VSSCRIPT_PATH="$(vapoursynth get-vsscript)"
 
 /usr/local/bin/unmanic
