@@ -20,6 +20,33 @@ This repository provides a Docker container for [Unmanic - Library Optimiser](ht
 - **Enhanced Python Environment**: Designed to allow installing extra Python modules at runtime or via build steps.
 - **Updated FFmpeg**: Includes a recent version of FFmpeg for improved codec support and performance.
 
+## SVT-AV1 encoders
+
+| Build | Encoder path |
+| --- | --- |
+| Debian mainline (`svt-av1` package) | `/usr/bin/SvtAv1EncApp` |
+| [SVT-AV1-HDR](https://github.com/juliobbv-p/svt-av1-hdr) | `/opt/svt-av1/hdr/SvtAv1EncApp` |
+| [SVT-AV1-Essential](https://github.com/nekotrix/SVT-AV1-Essential) | `/opt/svt-av1/essential/SvtAv1EncApp` |
+| [SVT-AV1-5fish](https://github.com/5fish/SVT-AV1) | `/opt/svt-av1/5fish/SvtAv1EncApp` |
+| [SVT-AV1-Tritium](https://github.com/Uranite/svt-av1-tritium) | `/opt/svt-av1/tritium/SvtAv1EncApp` |
+
+The source builds enable Dolby Vision and HDR10+ and carry private HDR10+ libraries. The Essential directory also provides `SvtScdEssential` and `SvtFgEssential`.
+
+## Perceptual metrics
+
+- `/usr/local/bin/av1-bench-metrics` computes video SSIMULACRA2 scores and frame profiles using FFmpeg. See the [CLI guide](tools/av1-bench-metrics/README.md).
+- `/usr/local/bin/ssimulacra2_rs` provides standalone image comparisons. The image build uses the CLI's image-only configuration. [Upstream CLI](https://github.com/rust-av/ssimulacra2_bin)
+
+## Docker builds and last-known-good images
+
+`docker build -t unmanic-docker .` builds locally with `ALLOW_FORK_FAILURE=1` by default. Each source fork builds in its own stage and the two metrics commands build independently. A failed component records its exit code and an error tail. Inspect `/opt/svt-av1/build-manifest.json` in the finished image for the installed tools' build results and any failures.
+
+On GitHub Actions, the validation job checks formatting, runs locked Cargo tests and the Docker pipeline black-box suite, and verifies requirement traceability. After it passes, the five-entry matrix builds the tool images with `ALLOW_FORK_FAILURE=0`. Successful publish jobs update their own `ghcr.io/<owner>/<repo>:tool-<tool>` tags. A failing matrix entry leaves its previous tag in place while the other entries finish.
+
+The runtime build runs after the matrix even if a tool build failed. It resolves available tool tags to immutable digests and injects them through `SVT_HDR_SRC`, `SVT_ESSENTIAL_SRC`, `SVT_5FISH_SRC`, `SVT_TRITIUM_SRC`, and `METRICS_SRC`. The corresponding local stage supplies each unresolved tool. On publish events, CI pushes the runtime image and signs its digest with Cosign.
+
+See the [Track C specifications](docs/INDEX.md) for requirements and acceptance scenarios.
+
 ## Usage
 
 To run this container using Docker Compose with VAAPI hardware acceleration, use the following example:

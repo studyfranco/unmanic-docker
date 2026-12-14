@@ -1,96 +1,149 @@
 name: Docker
 
-# This workflow uses actions that are not certified by GitHub.
-# They are provided by a third-party and are governed by
-# separate terms of service, privacy policy, and support
-# documentation.
-
 on:
-    push:
-      branches: [ "master" ]
-      # Publish semver tags as releases.
-      tags: [ 'v*.*.*' ]
-    pull_request:
-      branches: [ "master" ]
+  push:
+    branches: [master]
+    tags: ['v*.*.*']
+  pull_request:
+    branches: [master]
 
 env:
-  # Use docker.io for Docker Hub if empty
   REGISTRY: ghcr.io
-  # github.repository as <account>/<repo>
   IMAGE_NAME: ${{ github.repository }}
 
-
 jobs:
-  build:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path tools/av1-bench-metrics/Cargo.toml -- --check
+      - name: Run Clippy with warnings denied
+        run: cargo clippy --locked --manifest-path tools/av1-bench-metrics/Cargo.toml --all-targets -- -D warnings
+      - name: Run locked Cargo tests
+        run: cargo test --locked --manifest-path tools/av1-bench-metrics/Cargo.toml
+      - name: Install cargo-audit
+        run: cargo install --locked cargo-audit
+      - name: Audit locked Rust dependencies
+        run: cargo audit --deny warnings --file tools/av1-bench-metrics/Cargo.lock
+      - name: Run Docker pipeline black-box tests
+        run: python3 -B tests_blackbox/test_docker_pipeline_blackbox.py -v
+      - name: Verify requirement traceability
+        run: bash scripts/verify_req_traceability.sh
 
+  build-tools:
+    needs: [validate]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-      # This is used to complete the identity challenge
-      # with sigstore/fulcio when running outside of PRs.
-      id-token: write
-
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [svt-hdr, svt-essential, svt-5fish, svt-tritium, metrics-builder]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
-
-      # Install the cosign tool except on PR
-      # https://github.com/sigstore/cosign-installer
-      - name: Install cosign
-        if: github.event_name != 'pull_request'
-        uses: sigstore/cosign-installer@v3.5.0
-        with:
-          cosign-release: 'v2.2.4'
-
-      # Set up BuildKit Docker container builder to be able to build
-      # multi-platform images and export cache
-      # https://github.com/docker/setup-buildx-action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f95db51fddba0c2d1ec667646a06c2ce06100226 # v3.0.0
-
-      # Login against a Docker registry except on PR
-      # https://github.com/docker/login-action
-      - name: Log into registry ${{ env.REGISTRY }}
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@343f7c4344506bcbf9b4de18042ae17996df046d # v3.0.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      # Extract metadata (tags, labels) for Docker
-      # https://github.com/docker/metadata-action
-      - name: Extract Docker metadata
-        id: meta
-        uses: docker/metadata-action@96383f45573cb7f253c731d3b3ab81c87ef81934 # v5.0.0
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-
-      # Build and push Docker image with Buildx (don't push on PR)
-      # https://github.com/docker/build-push-action
-      - name: Build and push Docker image
-        id: build-and-push
-        uses: docker/build-push-action@0565240e2d4ab88bba5387d719585280857ece09 # v5.0.0
+      - name: Resolve tool image tag
+        id: tool-image
+        shell: bash
+        env:
+          TOOL: ${{ matrix.tool }}
+        run: echo "tag=${REGISTRY}/${IMAGE_NAME,,}:tool-${TOOL}" >> "$GITHUB_OUTPUT"
+      - name: Build and publish successful tool
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          target: ${{ matrix.tool }}
+          build-args: ALLOW_FORK_FAILURE=0
+          no-cache-filters: ${{ matrix.tool }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.tool-image.outputs.tag }}
+          cache-from: type=gha,scope=${{ matrix.tool }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.tool }}
+
+  build:
+    needs: [validate, build-tools]
+    if: always() && needs.validate.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Resolve last-known-good tool images
+        id: tool-sources
+        shell: bash
+        run: |
+          resolve_tool() {
+            local tool=$1 arg=$2 image="${REGISTRY}/${IMAGE_NAME,,}" digest
+            if digest=$(docker buildx imagetools inspect "$image:tool-$tool" --format '{{.Manifest.Digest}}'); then
+              [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+              echo "$arg=$image@$digest"
+            else
+              echo "Using the local $tool stage after GHCR lookup failed" >&2
+            fi
+          }
+          {
+            echo 'args<<EOF'
+            resolve_tool svt-hdr SVT_HDR_SRC
+            resolve_tool svt-essential SVT_ESSENTIAL_SRC
+            resolve_tool svt-5fish SVT_5FISH_SRC
+            resolve_tool svt-tritium SVT_TRITIUM_SRC
+            resolve_tool metrics-builder METRICS_SRC
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+      - name: Build and push runtime image
+        id: build-and-push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          build-args: ${{ steps.tool-sources.outputs.args }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      # Sign the resulting Docker image digest except on PRs.
-      # This will only write to the public Rekor transparency log when the Docker
-      # repository is public to avoid leaking data.  If you would like to publish
-      # transparency data even for private images, pass --force to cosign below.
-      # https://github.com/sigstore/cosign
-      - name: Sign the published Docker image
-        if: ${{ github.event_name != 'pull_request' }}
+          cache-from: type=gha,scope=runtime
+          cache-to: type=gha,mode=max,scope=runtime
+      - name: Install cosign
+        if: github.event_name != 'pull_request'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v3.1.6'
+      - name: Sign the published runtime digest
+        if: github.event_name != 'pull_request'
+        shell: bash
         env:
-          # https://docs.github.com/en/actions/security-guides/security-hardening-for-github-actions#using-an-intermediate-environment-variable
-          TAGS: ${{ steps.meta.outputs.tags }}
           DIGEST: ${{ steps.build-and-push.outputs.digest }}
-        # This step uses the identity token to provision an ephemeral certificate
-        # against the sigstore community Fulcio instance.
-        run: echo "${TAGS}" | xargs -I {} cosign sign --yes {}@${DIGEST}
+        run: cosign sign --yes "${REGISTRY}/${IMAGE_NAME,,}@${DIGEST}"
