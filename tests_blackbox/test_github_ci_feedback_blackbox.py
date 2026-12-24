@@ -389,7 +389,7 @@ class GithubCiFeedbackBlackboxTests(unittest.TestCase):
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertRegex(text, r"(?m)^  push:$")
         self.assertRegex(text, r"(?m)^  workflow_dispatch:$")
-        self.assertIn("runs-on: common", text)
+        self.assertIn("runs-on: python", text)
         self.assertIn("secrets.TOKEN_CI_GITHUB", text)
         self.assertIn("--api-base https://api.github.com", text)
         self.assertIn("permissions:", text)

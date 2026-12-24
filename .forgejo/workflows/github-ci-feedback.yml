@@ -17,7 +17,7 @@ on:
 
 jobs:
   github-ci-feedback:
-    runs-on: common
+    runs-on: python
     timeout-minutes: 70
     permissions:
       contents: read
