@@ -9,5 +9,6 @@
 | REQ-D05 | Isolate installed artifacts and expose their build status in the runtime image. |
 | REQ-D06 | Gate release builds on validation and retain the last successful tool image when a rebuild fails. |
 | REQ-D07 | Keep builds reproducible and preserve the existing Unmanic startup and user. |
+| REQ-D08 | Retrieve complete GitHub Actions CI feedback (including skips and partial matrix failures) automatically from Forgejo CI. |
 
 The [feature specifications](FEATURES.md) define acceptance for each goal.

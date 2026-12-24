@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 
 
-expected = {f"REQ-D{number:02}" for number in range(1, 8)}
+expected = {f"REQ-D{number:02}" for number in range(1, 9)}
 goals = Path("docs/specs/GOALS.md").read_text()
 features = Path("docs/specs/FEATURES.md").read_text()
 index = Path("docs/INDEX.md").read_text()
@@ -67,5 +67,5 @@ for target in ("specs/GOALS.md", "specs/FEATURES.md"):
 
 if errors:
     raise SystemExit("\n".join(errors))
-print(f"Verified {len(expected)} requirements (REQ-D01–REQ-D07) across goals, Gherkin, and {len(test_ids)} black-box tests.")
+print(f"Verified {len(expected)} requirements (REQ-D01–REQ-D08) across goals, Gherkin, and {len(test_ids)} black-box tests.")
 PY

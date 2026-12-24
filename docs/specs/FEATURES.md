@@ -120,3 +120,27 @@ Feature: Retain locked dependencies and the Unmanic startup contract
     When the repository is checked for working Markdown and root Markdown
     Then no working Markdown files are present and README.md is the sole root Markdown file
 ```
+
+## REQ-D08 — Automatic Forgejo feedback for mirrored GitHub Actions CI
+
+```gherkin
+Feature: Report GitHub Actions results, skips, and failure logs in Forgejo CI
+  Scenario: A mirrored run finishes with a partial matrix failure and skipped items
+    Given a GitHub repository mirror runs a workflow for the pushed commit SHA
+    When the Forgejo feedback script polls the GitHub Actions API to completion
+    Then skipped jobs and steps are explicitly reported in stdout and the JSON report
+    And every failed, timed_out, or cancelled job includes its annotations and log tail
+    And the script exits nonzero even if a downstream final build job succeeded
+
+  Scenario: Job logs redirect across origins
+    Given the GitHub job logs endpoint returns a 302 redirect to a signed storage host
+    When the script downloads the job logs
+    Then the Authorization header is stripped on the cross-origin redirect
+    And the GitHub token is redacted from stdout, the JSON report, and saved log files
+
+  Scenario: All runs succeed with skips or mirror polling fails
+    Given a commit triggers GitHub Actions runs that finish successfully with skipped steps
+    When the Forgejo feedback script completes
+    Then it prints the full summary including skipped items and exits 0
+    And if the token is missing, no run appears before timeout, or polling times out, it exits nonzero with a clear diagnostic
+```
