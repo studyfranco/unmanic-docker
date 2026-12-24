@@ -76,7 +76,7 @@ build_tool() {
             install -m 755 "$CARGO_TARGET_DIR/release/$tool" "$artifacts/$tool"
             ;;
         ssimulacra2_rs)
-            cargo install --locked --version "$1" --root "$work/install" "$tool"
+            cargo install --locked --no-default-features --version "$1" --root "$work/install" "$tool"
             install -m 755 "$work/install/bin/$tool" "$artifacts/$tool"
             ;;
         *)

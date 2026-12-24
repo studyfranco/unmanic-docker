@@ -394,6 +394,8 @@ class GithubCiFeedbackBlackboxTests(unittest.TestCase):
         self.assertIn("--api-base https://api.github.com", text)
         self.assertIn("permissions:", text)
         self.assertIn(".forgejo/scripts/fetch_github_ci.py", text)
+        self.assertIn("python3 -uB", text)
+        self.assertIn("--min-runs 6", text)
         self.assertIn("if: always()", text)
         self.assertIn("github-ci-report", text)
         # Never disable strict TLS or leak the token via echo.
@@ -507,6 +509,114 @@ class GithubCiFeedbackBlackboxTests(unittest.TestCase):
                     {"GITHUB_CI_TOKEN": FAKE_TOKEN},
                 )
                 self.assertEqual(bad_res.returncode, 2, msg=f"repo={bad_repo} should fail")
+
+    @req("REQ-D08")
+    def test_min_runs_waits_for_multiple_workflows_and_falls_back_on_timeout(self):
+        calls = {"count": 0}
+
+        class MultiRunHandler(BaseHTTPRequestHandler):
+            def send_json(self, status, payload):
+                data = json.dumps(payload).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                if self.path.startswith("/repos/studyfranco/unmanic-docker/actions/runs?"):
+                    calls["count"] += 1
+                    runs = [
+                        {
+                            "id": 4001,
+                            "name": "Docker",
+                            "workflow_id": 1,
+                            "event": "push",
+                            "head_branch": "master",
+                            "run_attempt": 1,
+                            "status": "completed",
+                            "conclusion": "success",
+                            "html_url": "https://github.com/studyfranco/unmanic-docker/actions/runs/4001",
+                        }
+                    ]
+                    if calls["count"] >= 2:
+                        runs.append(
+                            {
+                                "id": 4002,
+                                "name": "Tool SVT-AV1 HDR",
+                                "workflow_id": 2,
+                                "event": "push",
+                                "head_branch": "master",
+                                "run_attempt": 1,
+                                "status": "completed",
+                                "conclusion": "success",
+                                "html_url": "https://github.com/studyfranco/unmanic-docker/actions/runs/4002",
+                            }
+                        )
+                    self.send_json(200, {"total_count": len(runs), "workflow_runs": runs})
+                    return
+                if "/jobs" in self.path:
+                    self.send_json(200, {"total_count": 0, "jobs": []})
+                    return
+                self.send_json(404, {"message": f"unexpected path {self.path}"})
+
+            def log_message(self, format, *args):  # noqa: A002
+                return
+
+        server, api_base = start_server(MultiRunHandler)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # Progressive discovery: 1 run then 2 runs with --min-runs 2.
+            res = self.run_script(
+                [
+                    "--repo", "studyfranco/unmanic-docker",
+                    "--sha", COMMIT_SHA,
+                    "--api-base", api_base,
+                    "--output-dir", tmp,
+                    "--mirror-timeout", "5",
+                    "--run-timeout", "5",
+                    "--poll-interval", "0.05",
+                    "--min-runs", "2",
+                ],
+                {"GITHUB_CI_TOKEN": FAKE_TOKEN},
+            )
+            self.assertEqual(res.returncode, 0, msg=res.stdout + "\n" + res.stderr)
+            self.assertGreaterEqual(calls["count"], 2)
+            report = json.loads((Path(tmp) / "github-ci-report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["summary"]["total_runs"], 2)
+
+            # Fallback gracefully after mirror timeout when fewer than --min-runs appear.
+            partial = self.run_script(
+                [
+                    "--repo", "studyfranco/unmanic-docker",
+                    "--sha", COMMIT_SHA,
+                    "--api-base", api_base,
+                    "--output-dir", tmp,
+                    "--mirror-timeout", "0.15",
+                    "--run-timeout", "2",
+                    "--poll-interval", "0.05",
+                    "--min-runs", "5",
+                ],
+                {"GITHUB_CI_TOKEN": FAKE_TOKEN},
+            )
+            self.assertEqual(partial.returncode, 0, msg=partial.stdout + "\n" + partial.stderr)
+            self.assertIn("Proceeding with 2/5", partial.stdout)
+
+            # Invalid --min-runs fails loudly with exit code 2.
+            invalid = self.run_script(
+                [
+                    "--repo", "studyfranco/unmanic-docker",
+                    "--sha", COMMIT_SHA,
+                    "--api-base", api_base,
+                    "--output-dir", tmp,
+                    "--min-runs", "0",
+                ],
+                {"GITHUB_CI_TOKEN": FAKE_TOKEN},
+            )
+            self.assertEqual(invalid.returncode, 2)
+            self.assertIn("--min-runs", invalid.stderr)
 
 
 if __name__ == "__main__":

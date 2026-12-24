@@ -170,7 +170,7 @@ class DockerPipelineTests(Sandbox):
         self.assertRegex(base, r"^rust:1(?:[.-]|$)")
         self.assertIn("libfontconfig1-dev", stage)
         self.assertIn("libfontconfig1", docker_stages()["runtime"][1])
-        self.assertNotIn("--no-default-features", HELPER.read_text())
+        self.assertIn("--no-default-features", HELPER.read_text())
         self.assertIn("ARG ALLOW_FORK_FAILURE", stage)
         self.assertIn("tools/av1-bench-metrics/Cargo.toml tools/av1-bench-metrics/Cargo.lock", stage)
         self.assertIn("docker_build_tool.sh metrics-builder", stage)
@@ -314,8 +314,11 @@ class DockerPipelineTests(Sandbox):
     @req("REQ-D06")
     def test_workflow_orders_strict_validation_isolated_matrix_and_publish(self):
         jobs = workflow_jobs()
-        self.assertEqual(list(jobs), ["validate", "build-tools", "build"])
+        self.assertEqual(list(jobs), ["validate", "build"])
         self.assertNotRegex(WORKFLOW, r"continue-on-error:\s*true|\|\|\s*true")
+        self.assertRegex(WORKFLOW, r"(?m)^concurrency:$")
+        self.assertRegex(WORKFLOW, r"(?m)^  cancel-in-progress: true$")
+        self.assertRegex(WORKFLOW, r"(?m)^  workflow_dispatch:$")
         validate = jobs["validate"]
         self.assertNotRegex(validate, r"(?m)^\s+(?:if|continue-on-error):|set\s+\+e|\|\|\s*:")
         for command in (
@@ -325,20 +328,37 @@ class DockerPipelineTests(Sandbox):
             "bash scripts/verify_req_traceability.sh",
         ):
             self.assertIn(f"run: {command}", validate)
-        tools = jobs["build-tools"]
-        self.assertRegex(tools, r"(?m)^    needs: \[validate\]$")
-        self.assertRegex(tools, r"(?m)^      fail-fast: false$")
-        matrix = re.search(r"(?m)^        tool: \[(.*?)\]$", tools)[1].split(", ")
-        self.assertCountEqual(matrix, [source[0] for source in SOURCES.values()])
-        self.assertIn("target: ${{ matrix.tool }}", tools)
-        self.assertIn("build-args: ALLOW_FORK_FAILURE=0", tools)
-        self.assertIn(":tool-${TOOL}", tools)
         final = jobs["build"]
-        self.assertRegex(final, r"(?m)^    needs: \[validate, build-tools\]$")
-        self.assertRegex(final, r"(?m)^    if: always\(\) && needs\.validate\.result == 'success'$")
+        self.assertRegex(final, r"(?m)^    needs: \[validate\]$")
+        self.assertIn("ignore-error=true", final)
         self.assertLess(final.index("imagetools inspect"), final.index("push: ${{"))
         self.assertLess(final.index("push: ${{"), final.index("cosign sign --yes"))
         self.assertIn("build-args: ${{ steps.tool-sources.outputs.args }}", final)
+
+        reusable = (ROOT / ".github/workflows/reusable-build-tool.yml").read_text()
+        self.assertIn("workflow_call:", reusable)
+        self.assertIn("target: ${{ inputs.tool }}", reusable)
+        self.assertIn("build-args: ALLOW_FORK_FAILURE=0", reusable)
+        self.assertIn(":tool-${TOOL}", reusable)
+        self.assertIn("ignore-error=true", reusable)
+        self.assertNotRegex(reusable, r"continue-on-error:\s*true|\|\|\s*true")
+
+        tool_workflows = {
+            "svt-hdr": "build-svt-hdr.yml",
+            "svt-essential": "build-svt-essential.yml",
+            "svt-5fish": "build-svt-5fish.yml",
+            "svt-tritium": "build-svt-tritium.yml",
+            "metrics-builder": "build-metrics.yml",
+        }
+        self.assertCountEqual(tool_workflows.keys(), [source[0] for source in SOURCES.values()])
+        for tool, filename in tool_workflows.items():
+            text = (ROOT / ".github/workflows" / filename).read_text()
+            self.assertRegex(text, r"(?m)^  workflow_dispatch:$")
+            self.assertRegex(text, r"(?m)^concurrency:$")
+            self.assertRegex(text, r"(?m)^  cancel-in-progress: true$")
+            self.assertIn("uses: ./.github/workflows/reusable-build-tool.yml", text)
+            self.assertIn(f"tool: {tool}", text)
+            self.assertNotRegex(text, r"continue-on-error:\s*true|\|\|\s*true")
 
     @req("REQ-D06")
     def test_lkg_lookup_pins_existing_images_and_leaves_local_defaults_for_missing_tags(self):

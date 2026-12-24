@@ -1,0 +1,22 @@
+name: Tool SVT-AV1 HDR
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*.*.*']
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  svt-hdr:
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/reusable-build-tool.yml
+    with:
+      tool: svt-hdr

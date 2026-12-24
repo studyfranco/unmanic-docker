@@ -237,21 +237,34 @@ def wait_for_runs(
     mirror_timeout: float,
     run_timeout: float,
     poll_interval: float,
+    min_runs: int = 1,
 ) -> list[dict[str, Any]]:
     start = time.monotonic()
     mirror_deadline = start + mirror_timeout
     runs: list[dict[str, Any]] = []
 
-    print(f"Polling GitHub Actions for {repo}@{sha} (mirror timeout: {mirror_timeout}s)...")
+    print(
+        f"Polling GitHub Actions for {repo}@{sha} "
+        f"(min_runs={min_runs}, mirror timeout: {mirror_timeout}s)...",
+        flush=True,
+    )
     while True:
         runs = fetch_runs_for_sha(client, repo, sha)
-        if runs:
+        if len(runs) >= min_runs:
             break
         remaining = mirror_deadline - time.monotonic()
         if remaining <= 0:
+            if runs:
+                print(
+                    f"Proceeding with {len(runs)}/{min_runs} discovered workflow run(s) after mirror timeout.",
+                    flush=True,
+                )
+                break
             raise FeedbackError(
                 f"No GitHub Actions workflow runs found for {repo}@{sha} within {mirror_timeout}s."
             )
+        if runs:
+            print(f"Found {len(runs)}/{min_runs} expected workflow run(s); waiting...", flush=True)
         time.sleep(min(poll_interval, remaining))
 
     run_deadline = time.monotonic() + run_timeout
@@ -267,7 +280,7 @@ def wait_for_runs(
             raise FeedbackError(
                 f"Timed out after {run_timeout}s waiting for GitHub Actions runs to complete: {summary}"
             )
-        print(f"Waiting for completion: {summary}")
+        print(f"Waiting for completion: {summary}", flush=True)
         time.sleep(min(poll_interval, remaining))
         runs = fetch_runs_for_sha(client, repo, sha)
 
@@ -465,6 +478,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--run-timeout", type=float, default=3600.0)
     parser.add_argument("--poll-interval", type=float, default=15.0)
     parser.add_argument("--log-tail-lines", type=int, default=120)
+    parser.add_argument("--min-runs", type=int, default=1)
     return parser.parse_args(argv)
 
 
@@ -483,6 +497,8 @@ def main(argv: list[str] | None = None) -> int:
         validate_api_base(args.api_base)
         if args.poll_interval <= 0 or args.mirror_timeout < 0 or args.run_timeout < 0:
             raise FeedbackError("Timeout and poll interval arguments must be non-negative (poll > 0).")
+        if args.min_runs < 1:
+            raise FeedbackError("--min-runs must be at least 1.")
 
         client = GitHubClient(api_base=args.api_base, token=token)
         runs = wait_for_runs(
@@ -492,6 +508,7 @@ def main(argv: list[str] | None = None) -> int:
             mirror_timeout=args.mirror_timeout,
             run_timeout=args.run_timeout,
             poll_interval=args.poll_interval,
+            min_runs=args.min_runs,
         )
         report = build_report(
             client=client,

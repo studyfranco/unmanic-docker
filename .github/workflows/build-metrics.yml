@@ -1,0 +1,22 @@
+name: Tool AV1 Metrics
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*.*.*']
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  metrics-builder:
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/reusable-build-tool.yml
+    with:
+      tool: metrics-builder

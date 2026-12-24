@@ -50,12 +50,12 @@ Feature: Isolate fork and metrics build failures
     Then the failure is logged and its /out/build-status.json reports status "failed" with an error tail
     And the tool build exits with code 0
 
-  Scenario: A tool fails in a strict CI matrix job
+  Scenario: A tool fails in a strict CI workflow
     Given ALLOW_FORK_FAILURE is 0
     When any command required to build the tool fails
-    Then that matrix job fails and its last-known-good GHCR tag is preserved
-    And the other matrix jobs can finish
-    And both metrics builds are attempted when the failed job is metrics-builder
+    Then that tool workflow fails and its last-known-good GHCR tag is preserved
+    And the other tool workflows can finish
+    And both metrics builds are attempted when the failed workflow is metrics-builder
 ```
 
 ## REQ-D04 — Pluggable tool sources
@@ -86,20 +86,21 @@ Feature: Assemble runtime tools and record their status
     And /opt/svt-av1/build-manifest.json includes the fork and metrics build statuses
 ```
 
-## REQ-D06 — Strict validation and release ordering
+## REQ-D06 — Strict validation and independent per-tool release workflows
 
 ```gherkin
-Feature: Validate, refresh tool images, and publish the runtime image
+Feature: Validate strictly, build each tool independently, and publish the runtime image
   Scenario: Validation fails
     Given the validation job checks formatting, runs locked Cargo tests and the black-box suite, and verifies requirement traceability
     When any validation check fails
-    Then the strict validation job fails and neither build job runs
+    Then the strict validation job fails and the runtime build job does not run
 
-  Scenario: Validation passes and one tool build fails
-    Given the strict tool matrix runs after validation with fail-fast disabled
-    When any matrix entry fails
-    Then the final build still runs after the matrix finishes
-    And it checks all five GHCR tool tags with docker buildx imagetools inspect before building
+  Scenario: Each tool builds in its own independent workflow
+    Given five per-tool workflows call the reusable tool builder with ALLOW_FORK_FAILURE=0
+    When any single tool workflow fails or is re-run via workflow_dispatch
+    Then its last-known-good GHCR tag is preserved
+    And the other four tool workflows and the runtime build continue independently
+    And the runtime build checks all five GHCR tool tags with docker buildx imagetools inspect before building
     And on a publish event it pushes the runtime image and signs its digest with cosign
 ```
 

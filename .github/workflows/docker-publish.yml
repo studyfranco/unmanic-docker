@@ -6,6 +6,11 @@ on:
     tags: ['v*.*.*']
   pull_request:
     branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   REGISTRY: ghcr.io
@@ -38,49 +43,8 @@ jobs:
       - name: Verify requirement traceability
         run: bash scripts/verify_req_traceability.sh
 
-  build-tools:
-    needs: [validate]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        tool: [svt-hdr, svt-essential, svt-5fish, svt-tritium, metrics-builder]
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Resolve tool image tag
-        id: tool-image
-        shell: bash
-        env:
-          TOOL: ${{ matrix.tool }}
-        run: echo "tag=${REGISTRY}/${IMAGE_NAME,,}:tool-${TOOL}" >> "$GITHUB_OUTPUT"
-      - name: Build and publish successful tool
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          target: ${{ matrix.tool }}
-          build-args: ALLOW_FORK_FAILURE=0
-          no-cache-filters: ${{ matrix.tool }}
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.tool-image.outputs.tag }}
-          cache-from: type=gha,scope=${{ matrix.tool }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.tool }}
-
   build:
-    needs: [validate, build-tools]
-    if: always() && needs.validate.result == 'success'
+    needs: [validate]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -135,7 +99,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=runtime
-          cache-to: type=gha,mode=max,scope=runtime
+          cache-to: type=gha,mode=max,scope=runtime,ignore-error=true
       - name: Install cosign
         if: github.event_name != 'pull_request'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
