@@ -471,7 +471,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--output-dir",
-        default=".forgejo-ci-report",
+        default="forgejo-ci-report",
         help="Directory for github-ci-report.json and failure logs",
     )
     parser.add_argument("--mirror-timeout", type=float, default=300.0)

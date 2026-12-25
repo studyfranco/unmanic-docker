@@ -37,7 +37,7 @@ jobs:
         run: |
           python3 -uB .forgejo/scripts/fetch_github_ci.py \
             --api-base https://api.github.com \
-            --output-dir .forgejo-ci-report \
+            --output-dir forgejo-ci-report \
             --mirror-timeout 300 \
             --run-timeout 3600 \
             --poll-interval 15 \
@@ -49,6 +49,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: github-ci-report
-          path: .forgejo-ci-report
+          path: forgejo-ci-report
           if-no-files-found: warn
           retention-days: 14

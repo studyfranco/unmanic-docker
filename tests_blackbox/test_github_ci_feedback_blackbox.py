@@ -397,6 +397,8 @@ class GithubCiFeedbackBlackboxTests(unittest.TestCase):
         self.assertIn("python3 -uB", text)
         self.assertIn("--min-runs 6", text)
         self.assertIn("if: always()", text)
+        self.assertIn("path: forgejo-ci-report", text)
+        self.assertNotIn(".forgejo-ci-report", text)
         self.assertIn("github-ci-report", text)
         # Never disable strict TLS or leak the token via echo.
         self.assertNotIn("echo \"$GITHUB_CI_TOKEN\"", text)
